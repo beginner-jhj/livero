@@ -139,7 +139,7 @@ LVStatus lv_commit_write(Livero* db, const int flag) {
 
         Therfore,
         committed_next_seq = the next seq of the last flushed record.
-        batch_count = a number of pending records which are about to be flushed.
+        batch_count = the number of pending records which are about to be flushed.
         batch_value_bytes = same as above (records->bytes)
         total_count = a sum of records on the disk and the pending records to be flushed.
         total_value_bytes = same as above (records->bytes)

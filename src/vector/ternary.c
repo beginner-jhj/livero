@@ -83,9 +83,9 @@ void ternary_convert(const void* vector, const LVVectorType vector_type, const L
 float ternary_dot_scalar(const LVTernaryChunk* ternary_a, const LVTernaryChunk* ternary_b,
                          const LVCount_t ternary_chunk_count) {
     /*
-        Ternary Dot Product's result is (a number of +1s) - (a number of -1s).
+        Ternary Dot Product's result is (the number of +1s) - (the number of -1s).
 
-        Let's say M is a number of nozeros and S is a number of sign differs.
+        Let's say M is the number of nonzeros and S is the number of sign differs.
 
         A number of +1s is M - S.
 

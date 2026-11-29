@@ -326,7 +326,7 @@ LVStatus lv_recover(Livero *db) {
             }
         } else {
             /*
-                If a number of corrupted commit is 1,
+                If the number of corrupted commit is 1,
                 but there is no best commit.
                 It means that the other commit is empty and there are two possible situations.
 
