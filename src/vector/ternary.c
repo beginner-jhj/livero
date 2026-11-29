@@ -81,7 +81,7 @@ void ternary_convert(const void* vector, const LVVectorType vector_type, const L
 }
 
 float ternary_dot_scalar(const LVTernaryChunk* ternary_a, const LVTernaryChunk* ternary_b,
-                           const LVCount_t ternary_chunk_count) {
+                         const LVCount_t ternary_chunk_count) {
     /*
         Ternary Dot Product's result is (a number of +1s) - (a number of -1s).
 
@@ -122,10 +122,20 @@ float ternary_dot(const LVTernaryChunk* ternary_a, const LVTernaryChunk* ternary
 #endif
 }
 
-// Asymmetric score: fp32 query x ternary doc, cosine up to the constant ||q||.
-// float accumulator: ESP32-S3's FPU is single precision only; double is emulated.
 static float ternary_fp32_asymmetric_score(const float* q, const LVTernaryChunk* t, const LVCount_t chunk_count) {
     assert(q && t);
+    /*
+        Asymmetric score.
+
+        score = cos(q, t) * ||q|| = (dot(q, t) / (||q||*||t||)) * ||q||
+
+        ||t|| is sqrt( the number of non-zero ),
+        because (+1)^2 and (-1)^2 are both +1.
+        We can easily get the value by popcnt of a mask.
+
+        Also we skip the magnitude of a query (||q||), because it never changes in each query.
+        It doesn't affect to the ranks.
+    */
     float acc = 0.0f;
     uint32_t nnz = 0;
 
@@ -140,7 +150,7 @@ static float ternary_fp32_asymmetric_score(const float* q, const LVTernaryChunk*
             memcpy(&bits, &qw[b], sizeof bits);
             uint32_t active = -(uint32_t)(m >> 63);     // all ones if element is nonzero
             uint32_t flip = (uint32_t)(s >> 63) << 31;  // IEEE-754: bit 31 is the sign
-            bits = (bits & active) ^ flip;             // 0, +q, or -q (sign-magnitude!)
+            bits = (bits & active) ^ flip;              // 0, +q, or -q (sign-magnitude!)
             float f;
             memcpy(&f, &bits, sizeof f);
             acc += f;
@@ -148,7 +158,6 @@ static float ternary_fp32_asymmetric_score(const float* q, const LVTernaryChunk*
             s <<= 1;
         }
     }
-    // cos(q, t) * ||q||: dividing by ||t|| = sqrt(nnz) removes the bias toward
     return nnz ? acc / sqrtf((float)nnz) : 0.0f;
 }
 
