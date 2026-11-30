@@ -103,6 +103,10 @@ lv_add_test(test_pending tests/test_pending.c)
 lv_add_test(test_disk_search tests/test_disk_search.c)
 lv_add_test(test_livero tests/test_livero.c)
 
+#test_livero intentionally leaks memory to simulate crash situation.
+#Turn off the leak detection to pass test in the debug build
+set_tests_properties(test_livero PROPERTIES ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+
 
 add_executable(benchmark tests/benchmark.c)
 target_link_libraries(benchmark PRIVATE livero)
