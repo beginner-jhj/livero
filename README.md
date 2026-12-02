@@ -1,271 +1,253 @@
-# livero
+# Livero
 
 **English** | [한국어](README.ko.md)
 
-livero is a small vector database built for the on-device ecosystem.
-It is written in pure C, uses a fixed 48KiB of RAM, and searches by brute-force scan with no index.
+### TL;DR
 
-<p align="center">
-  <img src="docs/assets/demo.gif" alt="livero demo: searching cat and dog photos" width="700">
-</p>
+- Livero is a small database engine which can store and search vector data in constrained environments like microcontroller and mobile devices.
 
-<p align="center">
-  <sub>Searching 1,000 cat and dog photos with CLIP embeddings. ✓ means the result matches an fp32 brute-force search.</sub>
-</p>
+- Runs on an ESP32-S3 board (ESP-IDF, LittleFS)
 
----
+- recall@10 is about 0.82-0.84 (Ternary quantization + Asymmetric Rerank: Original query × Ternary docs)
 
-- [livero](#livero-1)
-- [Search quality](#search-quality)
-- [Benchmarks](#benchmarks)
-- [Capacity](#capacity)
-- [Build](#build)
-- [Usage](#usage)
-- [Design](#design)
-- [Limitations](#limitations)
-- [Roadmap](#roadmap)
+- Allocates memory once at the open, no more runtime allocation.
 
----
+- Uses seq numbers as a key instead of custom keys, they never reused even after a crash.
 
-## livero
+## Quick Start
 
-In the on-device environments livero targets, datasets are small: thousands to tens of thousands of records.
-At this scale, livero chooses a simple, predictable brute-force scan over a complex ANN index.
-
-- **No index**: no graph or clusters to keep in memory. Query time grows linearly with data size, and search quality does not depend on data distribution or tuning parameters.
-- **Fixed memory**: uses only 48KiB, with no dynamic allocation at runtime.
-- **Ternary quantization**: vectors are stored as {-1, 0, +1}. A 384-dim fp32 vector (1,536B) becomes 96B, so there is 16x less data to read.
-- **popcount-based dot product**: inner products are computed with bitwise operations and popcount only, without multiplication.
-
-In a preliminary experiment, dot products over 1M 768-dim ternary vectors took 6ms with scalar C code (in memory, compute only). From this, I concluded that computation would not be the bottleneck.
-
-## Search quality
-
-How much search quality survives ternary quantization?
-recall@10 on 10,000 AG News documents with 500 queries, using fp32 brute-force results as ground truth.
-
-| Embedding model | Dim | recall@10 |
-|---|---|---|
-| all-MiniLM-L6-v2 | 384 | 0.7684 |
-| bge-base-en-v1.5 | 768 | 0.7878 |
-
-Experiment code: [`tests/python/recall_test.py`](tests/python/recall_test.py)
-
-## Benchmarks
-
-Results are currently from a Mac and an LG Gram laptop only.
-Experiments on more constrained on-device environments (mobile, SBC, MCU) are in progress.
-
-**Conditions**: Release build, 384 dims, 487B values, top-k 10, 100 samples each for GET/QUERY
-
-### Mac (Apple M5)
-
-| Records | PUT avg / p50 / p99 | GET avg / p50 / p99 | QUERY avg / p50 / p99 |
-|---|---|---|---|
-| 1,000 | 0.102 ms / 0.090 ms / 0.221 ms | 0.003 ms / 0.003 ms / 0.004 ms | 0.028 ms / 0.028 ms / 0.044 ms |
-| 10,000 | 0.074 ms / 0.073 ms / 0.098 ms | 0.004 ms / 0.004 ms / 0.011 ms | 0.097 ms / 0.095 ms / 0.152 ms |
-| 100,000 | 0.082 ms / 0.081 ms / 0.117 ms | 0.006 ms / 0.006 ms / 0.011 ms | 0.713 ms / 0.696 ms / 1.338 ms |
-
-### LG Gram (Intel i7-1260P, Fedora)
-
-On x86-64, `-mpopcnt` is enabled by default (disable with `-DLV_ENABLE_POPCNT=OFF`).
-
-| Records | PUT avg / p50 / p99 | GET avg / p50 / p99 | QUERY avg / p50 / p99 |
-|---|---|---|---|
-| 1,000 | 6.631 ms / 6.606 ms / 10.786 ms | 0.011 ms / 0.012 ms / 0.028 ms | 0.099 ms / 0.095 ms / 0.274 ms |
-| 10,000 | 6.910 ms / 6.781 ms / 10.913 ms | 0.010 ms / 0.012 ms / 0.028 ms | 0.262 ms / 0.249 ms / 0.582 ms |
-| 100,000 | 6.789 ms / 6.672 ms / 10.809 ms | 0.007 ms / 0.007 ms / 0.015 ms | 1.897 ms / 1.739 ms / 2.989 ms |
-
-**Why PUT differs so much between the two**: livero opens every file with `O_SYNC`. On Linux, `O_SYNC` actually writes through to the storage device, so a single PUT takes about 6.7ms. On macOS, `O_SYNC` does not flush the drive's cache (that requires `F_FULLFSYNC`), so it measures much faster. The Mac PUT numbers therefore do not represent the same durability as Linux.
-
-Benchmark code: [`tests/benchmark.c`](tests/benchmark.c)
-
-## Capacity
-
-PUT until a fixed maximum disk size is full (fp32 input, 4MiB).
-Per-record metadata is a constant 23B.
-
-| Dim | Value length | Records stored | Bytes per record | Disk utilization |
-|---|---|---|---|---|
-| 128 | 1B | 74,897 | 56.0 B | 100.0% |
-| 384 | 1B | 34,952 | 120.0 B | 100.0% |
-| 768 | 1B | 19,417 | 216.0 B | 100.0% |
-| 384 | 100B | 19,151 | 219.0 B | 100.0% |
-| 384 | 1–487B (random) | 11,567 | 362.6 B | 99.99% |
-| 768 | 1–487B (random) | 9,155 | 458.1 B | 99.99% |
-
-The record count after reopening matched in every case.
-
-Experiment code: [`tests/python/capacity_test.py`](tests/python/capacity_test.py)
-
-## Build
-
-Requires a C23-capable compiler and CMake.
+**Caution: Currently all test files(including python binding) only run on Linux and macOS. They don't build on Windows.**
 
 ```bash
-cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release
-cmake --build build-release
-ctest --test-dir build-release
+git clone https://github.com/beginner-jhj/livero.git
+cd livero
 ```
 
-If `CMAKE_BUILD_TYPE` is not set, you get a Debug build with AddressSanitizer enabled. Always use Release when measuring performance.
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+```
+Livero defaults to a Debug build if CMAKE_BUILD_TYPE is not set.
 
-On x86-64, livero is built with `-mpopcnt` to use the hardware `POPCNT` instruction. Without it, queries are about 2.5x slower.
+```bash
+cmake --build build # build the library, tests, and benchmark
+```
 
-## Usage
+```bash
+ctest --test-dir build
+```
 
-### C
+**C API example**
 
 ```c
-#include <sys/stat.h>
+#include <stdint.h>
+#include <string.h>
+
 #include "livero.h"
+#include "livero_io_builtin.h"
 
 int main(void) {
-    // The directory must exist before lv_create.
-    mkdir("./my_db", 0755);
+    LVIOOps io = POSIX_IO_OPS;  // builtin io_ops for Linux, macOS and ESP-IDF (VFS)
 
-    const LVConfig config = {
-        .max_disk_bytes   = 4 << 20,              // 4 MiB
-        .vector_type      = LV_VEC_TYPE_FP32,
-        .vector_dimension = 384,
-    };
+    const LVConfig cfg = {.max_disk_bytes = 64u << 20, .max_value_len = 64,
+                          .vector_dimension = 384, .vector_type = LV_VEC_TYPE_INT8};
+    const LVOption opt = {.write_batch_m = 100, .read_batch_m = 100, .sync_mode = LV_SYNC_BATCH,
+                          .file_def_size = POSIX_FILE_DEF_SIZE, .io_ops = &io,
+                          .max_top_k = 10, .rerank_factor = 2};
 
-    Livero* db = NULL;
-    if (lv_create("./my_db", &config, &db) != LV_OK) return 1;
+    Livero *db = NULL;
+    lv_create("./mydb/", &cfg, &opt, &db);  // the directory must exist; use lv_open() next time
 
-    float vector[384] = { /* embedding */ };
-    const LVDate date = { .year = 2026, .month = 10, .day = 15 };
-    const char* value = "hello";
-    LVSeq_t key;
-    lv_put(db, vector, &date, (const uint8_t*)value, 5, &key);
+    int8_t vec[384] = {0};                    // your embedding
+    const char *value = "photos/dog.jpg";     // returned as-is by lv_get()
+    const LVDate date = {.year = 2026, .month = 12, .day = 1};
+    LVSeq_t seq;
+    lv_put(db, vec, value, strlen(value), &date, &seq);
 
-    // Top-10 search. Pass NULL dates to search all records.
-    LVQueryResult* results = NULL;
-    LVSize_t count = 0;
-    lv_query(db, 10, vector, NULL, NULL, &results, &count);
+    LVQueryResult results[10];
+    LVSize32_t n = 0;
+    const LVQueryOption qopt = {.date1 = NULL, .date2 = NULL, .use_postfilter = 1};
+    lv_query(db, 10, vec, &qopt, results, &n);  // results[i].seq -> lv_get() for the value
 
-    lv_close(db);
+    lv_close(db);  // required on shutdown: commits records still pending
     return 0;
 }
 ```
 
-### Python
+Every function returns `LVStatus`. Error handling is omitted to keep the example short.
 
-A cffi binding is provided.
+**Python Binding**
+
+Only CFFI is required for a smoke test.
 
 ```bash
 pip install cffi
-python tests/python/build.py
 ```
 
-```python
-# Run in tests/python
-from livero import Livero, LVStatus, LVVectorType, LVDate
-
-db = Livero()
-db.create("./my_db", {
-    "max_disk_bytes": 4 << 20,
-    "vector_type": LVVectorType.LV_VEC_TYPE_FP32,
-    "vector_dimension": 384,
-})
-
-status, key = db.put(vector, LVDate(2026, 10, 15, 0, 0, 0), b"hello")
-status, results = db.query(vector, 10, None, None)
-for r in results:
-    print(r.key, r.date, r.value)
-
-db.close()
+To run a recall test, you also need the packages below. (They download embedding models, which are large.)
+```bash
+pip install numpy sentence-transformers datasets
 ```
 
-### API
+```bash
+cd tests/python
+```
 
-| Function | Description |
-|---|---|
-| `lv_create` | Create a new database. |
-| `lv_open` | Open an existing database. |
-| `lv_put` | Store a vector, date, and value; returns the key. |
-| `lv_get` | Read the date and value for a key. |
-| `lv_delete` | Delete the record for a key (tombstone). |
-| `lv_query` | Top-k search, with an optional date range filter. |
-| `lv_db_info` | Return the config, record count, and file sizes. |
-| `lv_close` | Close the database. |
+```bash
+python build.py
+```
 
-- Max top-k: 64 (`LV_MAX_K`)
-- Max value length: 487B (`LV_MAX_VALUE_LEN`)
-- Max vector dimension: 768 (`LV_MAX_VECTOR_DIMENSION`)
-- Input vector types: `fp32`, `int8` (quantized to ternary on write)
+```bash
+python livero.py # it runs a smoke test.
+```
 
-### Tests
+```bash
+python recall_test.py # it uses two models (all-MiniLM-L6-v2, bge-base-en-v1.5).
+```
+## Recall
 
-`ctest` verifies:
+| Model | Dim | rerank_factor | recall@10 | Mean latency (ms) | p99 latency (ms) |
+|---|---:|---:|---:|---:|---:|
+| all-MiniLM-L6-v2 | 384 | 1 | 0.7686 | 0.16 | 0.76 |
+| all-MiniLM-L6-v2 | 384 | 2 | 0.8202 | 0.14 | 0.22 |
+| all-MiniLM-L6-v2 | 384 | 3 | 0.8234 | 0.15 | 0.19 |
+| bge-base-en-v1.5 | 768 | 1 | 0.7862 | 0.21 | 0.55 |
+| bge-base-en-v1.5 | 768 | 2 | 0.8370 | 0.19 | 0.29 |
+| bge-base-en-v1.5 | 768 | 3 | 0.8418 | 0.21 | 0.30 |
 
-- PUT/GET round trip
-- Data and key continuity after reopening
-- GET fails after delete
-- Query results match brute-force ground truth
-- Date filter boundaries (inclusive bounds, ranges with zero results)
-- Deleted records are excluded from query results
+Test was run under below conditions.
+
+Environment: Python with CFFI (The latency above includes Python call overhead.)
+
+Docs: 10_000 (AG News), Query: 500 
+
+Ground truth: exact fp32 cosine top-10.
+
+Neither model was trained with quantization in mind.
+
+Choose k × rerank_factor candidates, and choose top k of them after reranking. With rerank_factor=1 there are only k candidates, so reranking can't change the result.
+
+Both models show about 5 percentage points of improvement in recall. But rerank_factor=3 is pretty much the same as rerank_factor=2.
+
+## C Benchmark
+
+### MacBook Pro (macOS, M5)
+
+| Records | Query p50 (postfilter / prefilter) | Query p99 (postfilter / prefilter) | Get p50 | Put p50 |
+|---:|---:|---:|---:|---:|
+| 1,000 | 41 / 34 µs | 62 / 46 µs | 3 µs | 19 µs |
+| 10,000 | 96 / 100 µs | 279 / 123 µs | 4 µs | 12 µs |
+| 100,000 | 678 / 710 µs | 1,050 / 785 µs | 4 µs | 20 µs |
+
+Conditions: dim=384, top-10, value_len=487, write_batch_m=100, read_batch_m=170. (1000 operations after 10 warm-ups)
+
+### LG Gram (Fedora, Intel i7-1260P)
+
+| Records | Query p50 (postfilter / prefilter) | Query p99 (postfilter / prefilter) | Get p50 | Put p50 |
+|---:|---:|---:|---:|---:|
+| 1,000 | 25 / 30 µs | 35 / 39 µs | 1.1 µs | 12 µs |
+| 10,000 | 101 / 115 µs | 126 / 149 µs | 1.8 µs | 15 µs |
+| 100,000 | 956 / 990 µs | 1,216 / 1,389 µs | 1.6 µs | 10 µs |
+
+Conditions: Same as macOS
+
+
+### ESP32-S3-N16R8 (ESP-IDF, LittleFS)
+
+| Records | Query p50 (postfilter / prefilter) | Query p99 (postfilter / prefilter) | Get p50 | Put p50 |
+|---:|---:|---:|---:|---:|
+| 500 | 12.6 / 14.7 ms | 13.1 / 16.7 ms | 1.5 ms | 0.29 ms |
+| 1,000 | 26.8 / 32.0 ms | 27.4 / 34.5 ms | 1.7 ms | 0.29 ms |
+| 1,500 | 37.6 / 45.1 ms | 38.2 / 48.4 ms | 1.8 ms | 0.29 ms |
+
+Conditions: CPU 240 MHz, flash QIO 80 MHz, -O2, dim=384, top-10, value_len=487, write_batch_m=100, read_batch_m=170.
+200 quaries / 1000 gets (After 10 warm-ups). 
+
+Every write_batch_m puts, a batch is flushed to disk. That put takes about 5–23 ms on desktop and about 0.7 s on the ESP32.
+
+You can see more detailed benchmark in the [BENCHMARK.md](./BENCHMARK.md).
+
+## Why did I build it?
+
+I wanted to make a vector database that runs locally without external connections. So I divided environments into 3 classes.
+
+1. Laptop, Mobile: Relatively rich in resources. There are already lots of local vector databases.
+
+2. Advanced MCU: It can use external memory. Tiny models can generate embeddings.
+
+3. Ordinary MCU: Few resources, it receives embeddings from other devices.
+
+I wanted to make a database that can run on all three environments. Therefore I had to design for the bottom one.
+
+## Constraints of the environment
+Specific constraints in the MCU are as follows.
+
+1. RAM is not abundant, and it might not have MMU.
+
+2. Storage is also small, and it might not have a flash memory management system.
+
+3. Crash can happen easily.
+
+4. Response time should be predictable.
+
+5. CPU is slow, similarity calculation may become a bottleneck in the high dimensions.
 
 ## Design
+As a vector database, the most important thing is the accuracy and the speed of the similarity calculation.
 
-### Memory (48KiB)
+Also I had to find a happy medium with the above 5 constraints.
 
-| Region | Size |
-|---|---|
-| Query result buffer | 504B × 64 = 31.5KiB |
-| File batch buffer | 16KiB |
-| `Livero` struct | 64B |
-| Free space | 448B |
-| Total | 48KiB |
+Considering constraint 2, storing raw embeddings takes too much space, and an ANN index is hard to maintain on flash, which may not allow in-place updates, and it hurts predictability.
 
-No additional memory is allocated at runtime.
+Hence I had to quantize the embeddings, and store only the minimum to fit in the small storage.
+I designed as follows after some experiments.
 
-### Files
+1. Make user able to adjust memory usage through an option, and Allocate fixed size memory at first.
 
-livero manages data with three files. All of them are append-only.
+2. Do not use a user defined key, Use a 8-byte, monotonically increasing seq number as a key.
 
-- `val_log.lv`: raw values, up to 487B each.
-- `vec_log.lv`: quantized vectors.
-- `db.lv`: database state (disk usage, metadata for each file), plus key, date, value_len, and val_log_offset for each record.
+3. Store time information and a value(BLOB) that has a fixed upper bound. Avoid in-place-modification for the flash memory.
 
-Writes go `vec_log.lv` → `val_log.lv` → `db.lv`, and the `db.lv` header is written last. Writing the header is the commit point: if power is lost midway, only the range the header points to is treated as valid.
+4. Use ternary quantization and Calculate similarity by using AND, XOR dot product and asymmetric reranking.
 
-### Keys
+5. Remove complex indices, Use flat-search.
 
-A key in livero is a seq value that increases in insertion order.
-Custom keys are not supported, but in exchange, records have a fixed size and keys are guaranteed to be sorted without a separate index. GET uses this ordering to find records by binary search.
+You can see more specific information in the [ARCHITECTURE.md](./ARCHITECTURE.md).
 
-### Query
+## Current Status
 
-1. Quantize the query vector to ternary (BitNet b1.58 absmean method).
-2. Read `vec_log.lv` 16KiB at a time and compute the dot product with each vector.
-3. Keep the top k in a min-heap of size k. If the heap is full and the dot product is not greater than the heap minimum, skip immediately.
-4. Only candidates that would enter the heap are checked against `db.lv` for date and deletion. As the scan goes on, the heap minimum rises, so only a small fraction of records is actually checked.
+- It's confirmed that Livero can run on MacBook, LG Gram and ESP32-S3.
 
-### Ternary dot product
+- It passed various CRUD and torn write tests.
 
-Each vector is stored as two bit planes: a mask bit (non-zero?) and a sign bit (negative?).
+- Seq keys are issued after they are reserved, and they are not reused even after a crash.
 
-```
-M   = mask_a & mask_b
-X   = (sign_a ^ sign_b) & M
-dot = popcount(M) - 2 * popcount(X)
-```
+- You must call lv_close on normal shutdown, otherwise uncommitted data is lost.
 
-## Limitations
+- Real power-loss tests have not been performed yet.
 
-- Single process, single thread only.
-- No record updates.
-- Deletes are tombstones; deleted space is not reclaimed.
-- File offsets are 4B, so a single file cannot exceed 4GiB.
-- No custom keys.
-- On macOS, `O_SYNC` does not flush the drive cache, so durability is not equivalent to Linux.
+- Windows can't build Livero.
 
 ## Roadmap
 
-- The dot product currently uses `__builtin_popcountll`. SIMD kernels are planned.
-- Files are opened with `O_SYNC` for durability, so on Linux a single PUT takes about 6.7ms. The plan is to let users choose the durability level and use an internal cache.
+- Add builtin io_ops for Windows and tests.
+
+- Implement ESP xtensa SIMD kernel.
+
+- Add an option for user to choose if Livero stores original vectors or not.
+
+Implementing ESP xtensa SIMD kernel is the short term plan.
+
+Contributions are always welcome.
 
 ## License
 
-MIT
+Licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+- MIT license ([LICENSE-MIT](LICENSE-MIT))
+
+at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted
+for inclusion in livero by you shall be dual licensed as above, without any
+additional terms or conditions.
