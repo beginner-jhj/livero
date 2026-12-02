@@ -1,0 +1,5 @@
+# Generated per project by ESP-IDF; dependencies.lock is kept so builds use the same versions.
+build/
+sdkconfig
+sdkconfig.old
+managed_components/

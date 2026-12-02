@@ -1,0 +1,22 @@
+# Target chip. Selects the toolchain, drivers and memory layout.
+# Board: ESP32-S3-N16R8 (16 MB quad-SPI flash, 8 MB octal-SPI PSRAM).
+CONFIG_IDF_TARGET="esp32s3"
+
+# Run the CPU at its maximum clock.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+# Read 16MB flash over 4 data lines at 80 MHz.
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+
+# Use the external PSRAM.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+
+# Use our own partition layout
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# Optimize for speed (-O2)
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
