@@ -98,7 +98,7 @@ static void lv_log_error(const char* file, int line, const char* func, const cha
 #define LV_MAX_VLA_LEN 512
 #define LV_TOMBSTONE_FLAG 0xff
 
-#define LV_BASELINE_DISK_USAGE LV_CONFIG_DISK_BYTES + LV_COMMIT_SECTOR_BYTES* LV_COMMIT_SLOT_M
+#define LV_BASELINE_DISK_USAGE (LV_CONFIG_DISK_BYTES + LV_COMMIT_SECTOR_BYTES* LV_COMMIT_SLOT_M)
 
 /*
     Count of flushed rows (on disk)
