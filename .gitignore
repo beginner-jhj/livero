@@ -10,4 +10,4 @@ tests/python/demo_data
 tests/python/emb_cache
 build-release
 tests/python/*.csv
-tests/python/*_test.py
+tests/python/capacity_test.py
