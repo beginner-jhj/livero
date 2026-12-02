@@ -1,273 +1,254 @@
-# livero
+# Livero
 
-[English](README.md) | **한국어**
+**한국어** | [English](README.md)
 
-livero는 온디바이스 생태계를 목표로 하는 작은 벡터 데이터베이스입니다.
-순수 C로 작성되었고, 고정된 48KiB RAM만 사용하며, 인덱스 없이 전수조사로 검색합니다.
+### TL;DR
 
-<p align="center">
-  <img src="docs/assets/demo.gif" alt="livero demo: 강아지/고양이 사진 검색" width="700">
-</p>
+- Livero는 마이크로컨트롤러, 모바일 같은 제약적인 환경에서 벡터 데이터를 저장하고 검색할 수 있는 작은 데이터베이스 엔진입니다.
 
-<p align="center">
-  <sub>CLIP 임베딩으로 강아지/고양이 사진 1,000장을 검색하는 데모입니다. ✓는 fp32 전수조사와 같은 결과를 뜻합니다.</sub>
-</p>
+- ESP32-S3에서 동작 확인 (ESP-IDF, LittleFS)
 
----
+- recall@10 약 0.82–0.84 (3진 저장 + 비대칭 재정렬: 원본 쿼리 × 3진 docs)
 
-- [livero](#livero-1)
-- [검색 품질](#검색-품질)
-- [벤치마크](#벤치마크)
-- [용량](#용량)
-- [빌드](#빌드)
-- [사용법](#사용법)
-- [구조](#구조)
-- [제한 사항](#제한-사항)
-- [로드맵](#로드맵)
+- open 시점에 메모리를 한 번만 할당, 이후 할당 없음
 
----
+- 사용자 정의 키 대신, seq 숫자를 키로 사용, 크래시 후에도 재사용되지 않음.
 
-## livero
+## 빠른 시작
 
-livero가 목표로 하는 온디바이스 환경에서 데이터 규모는 수천~수만 개 정도로 작습니다.
-이 규모에서는 복잡한 ANN 인덱스 대신, 단순하고 예측 가능한 전수조사를 선택했습니다.
-
-- **인덱스 없음**: 그래프나 클러스터를 메모리에 올릴 필요가 없습니다. 쿼리 시간은 데이터 크기에 비례하고, 검색 품질은 데이터 분포나 파라미터에 따라 흔들리지 않습니다.
-- **고정 메모리**: 실행 중 동적 할당 없이 48KiB만 사용합니다.
-- **삼진 양자화**: 벡터를 {-1, 0, +1}로 저장합니다. 384차원 fp32 벡터(1,536B)가 96B가 되어, 읽어야 할 데이터가 16분의 1로 줄어듭니다.
-- **popcount 기반 dot 연산**: 곱셈 없이 비트 연산과 popcount만으로 내적을 계산합니다.
-
-사전 실험에서 768차원 ternary 벡터 1M개의 dot 연산이 C 스칼라 코드로 6ms였습니다(메모리 내, 계산만 측정). 계산 속도는 병목이 되지 않는다고 판단했습니다.
-
-## 검색 품질
-
-ternary 양자화가 검색 품질을 얼마나 유지하는지 측정했습니다.
-AG News 10,000개 문서, 쿼리 500개 기준으로, fp32 전수조사 결과를 정답으로 한 recall@10입니다.
-
-| 임베딩 모델 | 차원 | recall@10 |
-|---|---|---|
-| all-MiniLM-L6-v2 | 384 | 0.7684 |
-| bge-base-en-v1.5 | 768 | 0.7878 |
-
-실험 코드: [`tests/python/recall_test.py`](tests/python/recall_test.py)
-
-## 벤치마크
-
-현재는 Mac과 LG Gram에서 실행한 벤치마크 결과만 있습니다.
-모바일, SBC, MCU 등 더 제약적인 온디바이스 환경에서의 실험은 준비 중입니다.
-
-**조건**: Release 빌드, 384차원, 값 길이 487B, top-k 10, GET/QUERY는 각 100회 측정
-
-### Mac (Apple M5)
-
-| 레코드 수 | PUT 평균/ p50 / p99 | GET 평균/ p50 / p99 | QUERY 평균 / p50 / p99 |
-|---|---|---|---|
-| 1,000 | 0.102 ms / 0.090 ms / 0.221 ms| 0.003 ms / 0.003 ms / 0.004 ms | 0.028 ms / 0.028 ms / 0.044 ms|
-| 10,000 | 0.074 ms / 0.073 ms / 0.098 ms | 0.004 ms / 0.004 ms / 0.011 ms | 0.097 ms / 0.095 ms / 0.152 ms |
-| 100,000 | 0.082 ms  / 0.081 ms /  0.117 ms | 0.006 ms / 0.006 ms / 0.011 ms | 0.713 ms / 0.696 ms / 1.338 ms |
-
-
-### LG Gram (Intel i7-1260P, Fedora)
-
-x86-64에서는 기본으로` -mpopcnt`가 켜집니다(`-DLV_ENABLE_POPCNT=OFF`로 끌 수 있음)
-
-| 레코드 수 | PUT 평균 / p50 / p99 | GET 평균/ p50 / p99 | QUERY 평균/ p50 / p99 |
-|---|---|---|---|
-| 1,000 | 6.631 ms / 6.606 ms / 10.786 ms | 0.011 ms / 0.012 ms / 0.028 ms | 0.099 ms / 0.095 ms / 0.274 ms |
-| 10,000 | 6.910 ms / 6.781 ms /  10.913 ms | 0.010 ms / 0.012 ms / 0.028 ms | 0.262 ms / 0.249 ms / 0.582 ms |
-| 100,000 | 6.789 ms / 6.672 ms / 10.809 ms | 0.007 ms / 0.007 ms / 0.015 ms | 1.897 ms / 1.739 ms / 2.989 ms |
-
-**PUT 시간이 두 환경에서 크게 다른 이유**: livero는 모든 파일을 `O_SYNC`로 엽니다. Linux에서는 `O_SYNC`가 저장장치까지 실제로 기록하므로 PUT 하나에 약 6.7ms가 걸립니다. macOS에서는 `O_SYNC`가 드라이브 캐시까지 비우지 않기 때문에 훨씬 빠르게 측정됩니다(`F_FULLFSYNC`가 필요합니다). 따라서 Mac의 PUT 수치는 Linux와 같은 수준의 내구성을 뜻하지 않습니다.
-
-벤치마크 코드: [`tests/benchmark.c`](tests/benchmark.c)
-
-## 용량
-
-최대 디스크 크기를 정해 두고 가득 찰 때까지 PUT한 결과입니다(fp32 입력, 4MiB).
-레코드당 메타데이터는 23B로 일정합니다.
-
-| 차원 | 값 길이 | 저장된 레코드 수 | 레코드당 크기 | 디스크 사용률 |
-|---|---|---|---|---|
-| 128 | 1B | 74,897 | 56.0 B | 100.0% |
-| 384 | 1B | 34,952 | 120.0 B | 100.0% |
-| 768 | 1B | 19,417 | 216.0 B | 100.0% |
-| 384 | 100B | 19,151 | 219.0 B | 100.0% |
-| 384 | 1–487B (무작위) | 11,567 | 362.6 B | 99.99% |
-| 768 | 1–487B (무작위) | 9,155 | 458.1 B | 99.99% |
-
-재오픈 후 레코드 수는 모든 조건에서 일치했습니다.
-
-실험 코드: [`tests/python/capacity_test.py`](tests/python/capacity_test.py)
-
-## 빌드
-
-C23을 지원하는 컴파일러와 CMake가 필요합니다.
+**주의: 현재 모든 테스트 파일들(파이썬 바인딩 포함)은 Linux, macOS 머신에서만 동작합니다. Windows에서는 빌드되지 않습니다.**
 
 ```bash
-cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release
-cmake --build build-release
-ctest --test-dir build-release
+git clone https://github.com/beginner-jhj/livero.git
+cd livero
 ```
 
-`CMAKE_BUILD_TYPE`을 지정하지 않으면 AddressSanitizer가 켜진 Debug 빌드가 됩니다. 성능을 측정할 때는 꼭 Release로 빌드하세요.
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+```
+CMAKE_BUILD_TYPE을 설정하지 않을 시 기본적으로 debug 모드입니다.
 
-x86-64에서는 하드웨어 `POPCNT` 명령어를 사용하도록 `-mpopcnt`로 빌드합니다. 이 플래그가 없으면 쿼리가 약 2.5배 느려집니다.
+```bash
+cmake --build build # build the library, tests, and benchmark
+```
 
-## 사용법
+```bash
+ctest --test-dir build
+```
 
-### C
+**C API 사용 예제**
 
 ```c
-#include <sys/stat.h>
+#include <stdint.h>
+#include <string.h>
+
 #include "livero.h"
+#include "livero_io_builtin.h"
 
 int main(void) {
-    // The directory must exist before lv_create.
-    mkdir("./my_db", 0755);
+    LVIOOps io = POSIX_IO_OPS;  // builtin io_ops for Linux, macOS and ESP-IDF (VFS)
 
-    const LVConfig config = {
-        .max_disk_bytes   = 4 << 20,              // 4 MiB
-        .vector_type      = LV_VEC_TYPE_FP32,
-        .vector_dimension = 384,
-    };
+    const LVConfig cfg = {.max_disk_bytes = 64u << 20, .max_value_len = 64,
+                          .vector_dimension = 384, .vector_type = LV_VEC_TYPE_INT8};
+    const LVOption opt = {.write_batch_m = 100, .read_batch_m = 100, .sync_mode = LV_SYNC_BATCH,
+                          .file_def_size = POSIX_FILE_DEF_SIZE, .io_ops = &io,
+                          .max_top_k = 10, .rerank_factor = 2};
 
-    Livero* db = NULL;
-    if (lv_create("./my_db", &config, &db) != LV_OK) return 1;
+    Livero *db = NULL;
+    lv_create("./mydb/", &cfg, &opt, &db);  // the directory must exist; use lv_open() next time
 
-    float vector[384] = { /* embedding */ };
-    const LVDate date = { .year = 2026, .month = 10, .day = 15 };
-    const char* value = "hello";
-    LVSeq_t key;
-    lv_put(db, vector, &date, (const uint8_t*)value, 5, &key);
+    int8_t vec[384] = {0};                    // your embedding
+    const char *value = "photos/dog.jpg";     // returned as-is by lv_get()
+    const LVDate date = {.year = 2026, .month = 12, .day = 1};
+    LVSeq_t seq;
+    lv_put(db, vec, value, strlen(value), &date, &seq);
 
-    // Top-10 search. Pass NULL dates to search all records.
-    LVQueryResult* results = NULL;
-    LVSize_t count = 0;
-    lv_query(db, 10, vector, NULL, NULL, &results, &count);
+    LVQueryResult results[10];
+    LVSize32_t n = 0;
+    const LVQueryOption qopt = {.date1 = NULL, .date2 = NULL, .use_postfilter = 1};
+    lv_query(db, 10, vec, &qopt, results, &n);  // results[i].seq -> lv_get() for the value
 
-    lv_close(db);
+    lv_close(db);  // required on shutdown: commits records still pending
     return 0;
 }
 ```
 
+모든 함수는 `LVStatus`를 반환합니다. 예제에서는 짧게 보이기 위해 에러 처리를 생략했습니다.
 
-### Python
+**Python Binding**
 
-cffi 바인딩을 제공합니다.
+스모크 테스트에는 cffi만 필요합니다.
 
 ```bash
 pip install cffi
-python tests/python/build.py
 ```
 
-```python
-#run in tests/python
-from livero import Livero, LVStatus, LVVectorType, LVDate
+recall 테스트를 실행하려면 아래 패키지도 필요합니다. (임베딩 모델을 내려받으므로 용량이 큽니다.)
 
-db = Livero()
-db.create("./my_db", {
-    "max_disk_bytes": 4 << 20,
-    "vector_type": LVVectorType.LV_VEC_TYPE_FP32,
-    "vector_dimension": 384,
-})
-
-status, key = db.put(vector, LVDate(2026, 10, 15, 0, 0, 0), b"hello")
-status, results = db.query(vector, 10, None, None)
-for r in results:
-    print(r.key, r.date, r.value)
-
-db.close()
+```bash
+pip install numpy sentence-transformers datasets
 ```
 
-### API
-
-| 함수 | 설명 |
-|---|---|
-| `lv_create` | 새 데이터베이스를 만듭니다. |
-| `lv_open` | 기존 데이터베이스를 엽니다. |
-| `lv_put` | 벡터, 날짜, 값을 저장하고 key를 돌려줍니다. |
-| `lv_get` | key로 날짜와 값을 읽습니다. |
-| `lv_delete` | key에 해당하는 레코드를 삭제합니다(tombstone). |
-| `lv_query` | top-k 검색을 합니다. 날짜 범위로 필터링할 수 있습니다. |
-| `lv_db_info` | 설정, 레코드 수, 파일 크기를 돌려줍니다. |
-| `lv_close` | 데이터베이스를 닫습니다. |
-
-- 최대 top-k: 64 (`LV_MAX_K`)
-- 최대 값 길이: 487B (`LV_MAX_VALUE_LEN`)
-- 최대 벡터 차원: 768 (`LV_MAX_VECTOR_DIMENSION`)
-- 입력 벡터 타입: `fp32`, `int8` (저장 시 ternary로 양자화)
-
-### 테스트
-
-`ctest`로 다음을 검증합니다.
-
-- PUT/GET 왕복
-- 재오픈 후 데이터와 key 연속성 유지
-- 삭제 후 GET 실패
-- 쿼리 결과가 전수조사 정답과 일치
-- 날짜 필터 경계값 (경계 포함, 결과 0개인 범위)
-- 삭제된 레코드가 쿼리 결과에서 제외
-
-## 구조
-
-### 메모리 (48KiB)
-
-| 영역 | 크기 |
-|---|---|
-| 쿼리 결과 저장소 | 504B × 64 = 31.5KiB |
-| 파일 배치 버퍼 | 16KiB |
-| `Livero` 구조체 | 64B |
-| 여유 공간 | 448B |
-| 합계 | 48KiB |
-
-실행 중에는 추가로 메모리를 할당하지 않습니다.
-
-### 파일
-
-livero는 세 개의 파일로 데이터를 관리합니다. 모든 파일은 append-only입니다.
-
-- `val_log.lv`: 원본 값(raw value)을 저장합니다. 최대 487B입니다.
-- `vec_log.lv`: 양자화된 벡터를 저장합니다.
-- `db.lv`: 데이터베이스 상태(디스크 사용량, 각 파일 메타데이터)와 레코드마다 key, date, value_len, val_log_offset을 저장합니다.
-
-쓰기 순서는 `vec_log.lv` → `val_log.lv` → `db.lv`이고, `db.lv`의 헤더를 마지막에 기록합니다. 헤더가 기록된 시점이 커밋 지점이라, 중간에 전원이 꺼져도 헤더가 가리키는 범위까지만 유효한 데이터로 봅니다.
-
-### 키
-
-livero의 키는 추가 순서대로 증가하는 seq 값입니다.
-커스텀 키는 사용할 수 없지만, 그 대신 레코드 크기를 고정할 수 있고 별도의 인덱스 없이 키 순서가 정렬되어 있음을 보장합니다. GET은 이 정렬을 이용해 이진 탐색으로 레코드를 찾습니다.
-
-### 쿼리
-
-1. 쿼리 벡터를 ternary로 양자화합니다.(bitnet 1.58B absmean 방식)
-2. `vec_log.lv`를 16KiB씩 읽으며 각 벡터와 dot을 계산합니다.
-3. 크기 k의 min-heap으로 상위 k개를 유지합니다. 힙이 가득 찼고 dot 값이 힙의 최솟값 이하이면 바로 건너뜁니다.
-4. 힙에 들어갈 후보만 `db.lv`에서 날짜와 삭제 여부를 확인합니다. 스캔이 진행될수록 힙의 최솟값이 올라가므로, 실제로 확인하는 후보는 전체의 일부입니다.
-
-### 삼진 dot 연산
-
-각 벡터를 mask 비트(0이 아닌지)와 sign 비트(음수인지) 두 평면으로 저장합니다.
-
-```
-M   = mask_a & mask_b
-X   = (sign_a ^ sign_b) & M
-dot = popcount(M) - 2 * popcount(X)
+```bash
+cd tests/python
 ```
 
-## 제한 사항
+```bash
+python build.py
+```
 
-- 단일 프로세스, 단일 스레드에서만 사용할 수 있습니다.
-- 레코드 수정(update)을 지원하지 않습니다.
-- 삭제는 tombstone 방식이며, 삭제된 공간을 회수하지 않습니다.
-- 파일 오프셋이 4B라서 파일 하나의 크기는 4GiB를 넘을 수 없습니다.
-- 커스텀 키를 사용할 수 없습니다.
-- macOS에서는 `O_SYNC`가 드라이브 캐시까지 비우지 않으므로, Linux와 같은 수준의 내구성을 보장하지 않습니다.
+```bash
+python livero.py # it runs a smoke test.
+```
 
-## 로드맵
+```bash
+python recall_test.py # it uses two models (all-MiniLM-L6-v2, bge-base-en-v1.5).
+```
 
-- 현재 dot 연산에는 `__builtin_popcountll`을 사용합니다. SIMD 커널을 추가할 계획입니다.
-- 내구성을 보장하기 위해 파일을 `O_SYNC`로 열어서, Linux에서는 PUT 하나에 약 6.7ms가 걸립니다. 사용자가 내구성 수준을 선택할 수 있게 하고, 내부 캐시를 사용할 예정입니다.
+## Recall
+
+| Model | Dim | rerank_factor | recall@10 | Mean latency (ms) | p99 latency (ms) |
+|---|---:|---:|---:|---:|---:|
+| all-MiniLM-L6-v2 | 384 | 1 | 0.7686 | 0.16 | 0.76 |
+| all-MiniLM-L6-v2 | 384 | 2 | 0.8202 | 0.14 | 0.22 |
+| all-MiniLM-L6-v2 | 384 | 3 | 0.8234 | 0.15 | 0.19 |
+| bge-base-en-v1.5 | 768 | 1 | 0.7862 | 0.21 | 0.55 |
+| bge-base-en-v1.5 | 768 | 2 | 0.8370 | 0.19 | 0.29 |
+| bge-base-en-v1.5 | 768 | 3 | 0.8418 | 0.21 | 0.30 |
+
+위의 테스트에서 사용된 조건은 아래와 같습니다.
+
+Environment: Python with CFFI (위의 latency는 파이썬 오버헤드가 포함된 값입니다.)
+
+Docs: 10_000 (AG News), Query: 500 
+
+Ground truth: exact fp32 cosine top-10.
+
+사용된 두 모델 모두, 사후 양자화를 고려하지 않고 학습된 모델들입니다. 
+
+후보는 k × rerank_factor개를 뽑고, 그 후보를 재정렬해서 상위 k개를 고릅니다. rerank_factor=1이면 후보가 k개뿐이라 재정렬 후에도 순위가 바뀌지 않습니다.
+
+두 모델 모두 재정렬 시 약 5%p의 recall 향상을 보여줍니다. 그러나 rerank_factor=3과 rerank_factor=2는 큰 차이를 보이지 않습니다.
+
+## C Benchmark
+
+### MacBook Pro (macOS, M5)
+
+| Records | Query p50 (postfilter / prefilter) | Query p99 (postfilter / prefilter) | Get p50 | Put p50 |
+|---:|---:|---:|---:|---:|
+| 1,000 | 41 / 34 µs | 62 / 46 µs | 3 µs | 19 µs |
+| 10,000 | 96 / 100 µs | 279 / 123 µs | 4 µs | 12 µs |
+| 100,000 | 678 / 710 µs | 1,050 / 785 µs | 4 µs | 20 µs |
+
+조건: dim=384, top-10, value_len=487, write_batch_m=100, read_batch_m=170. (10번의 warm-up 후, 1000번 실행)
+
+### LG Gram (Fedora, Intel i7-1260P)
+
+| Records | Query p50 (postfilter / prefilter) | Query p99 (postfilter / prefilter) | Get p50 | Put p50 |
+|---:|---:|---:|---:|---:|
+| 1,000 | 25 / 30 µs | 35 / 39 µs | 1.1 µs | 12 µs |
+| 10,000 | 101 / 115 µs | 126 / 149 µs | 1.8 µs | 15 µs |
+| 100,000 | 956 / 990 µs | 1,216 / 1,389 µs | 1.6 µs | 10 µs |
+
+조건: macOS와 같음.
+
+
+### ESP32-S3-N16R8 (ESP-IDF, LittleFS)
+
+| Records | Query p50 (postfilter / prefilter) | Query p99 (postfilter / prefilter) | Get p50 | Put p50 |
+|---:|---:|---:|---:|---:|
+| 500 | 12.6 / 14.7 ms | 13.1 / 16.7 ms | 1.5 ms | 0.29 ms |
+| 1,000 | 26.8 / 32.0 ms | 27.4 / 34.5 ms | 1.7 ms | 0.29 ms |
+| 1,500 | 37.6 / 45.1 ms | 38.2 / 48.4 ms | 1.8 ms | 0.29 ms |
+
+조건: CPU 240 MHz, flash QIO 80 MHz, -O2, dim=384, top-10, value_len=487, write_batch_m=100, read_batch_m=170.
+Query 200회 / Get 1,000회 (각 10회 warm-up 후). 
+
+PUT은 write_batch_m개마다 디스크에 기록(flush)되며, 이때 데스크톱에서 약 5~23ms, ESP32에서 약 0.7초가 걸립니다.
+
+더 자세한 벤치마크 정보는 [BENCHMARK.md](./BENCHMARK.md) 에서 확인할 수 있습니다.
+
+## 만든 이유
+
+외부 환경과의 통신 없이, 로컬에서 동작하는 벡터 데이터베이스를 만들고 싶어 시작했으며, 이를 위해 먼저 로컬 환경을 세 등급으로 나눴습니다.
+
+1. 랩탑, 모바일: 비교적 자원이 풍부함, 이미 많은 로컬 벡터 데이터베이스들의 환경.
+2. 좋은 MCU: 외부 추가 메모리에 연결할 수 있고, 작은 모델이 임베딩을 생성할 수 있음.
+3. 일반 MCU: 자원이 적고, 다른 기기에서 임베딩을 받아 저장.
+
+가능한 세 환경 모두에서 돌 수 있는 데이터베이스를 만들고 싶었고, 
+그러기 위해서는 가장 아래 단계에 맞춰 설계해야 했습니다. 
+
+## 환경의 제약 사항
+MCU 환경의 구체적인 제약 사항들은 다음과 같았습니다.
+
+1. RAM 자원이 충분하지 않으며, MMU가 없을 수 있음.
+
+2. 디스크 저장 공간 역시 작고, flash 메모리를 관리하는 시스템이 없을 수 있음.
+
+3. 크래시가 쉽게 일어날 수 있음.
+
+4. 응답 시간이 예측 가능해야 함.
+
+5. CPU가 느려, 차원이 높아지면 유사도 계산 자체가 병목이 될 수 있음.
+
+## 설계
+벡터 데이터베이스로서 가장 중요한 문제는 유사도 검색의 정확성과 속도였습니다.
+
+또한 동시에 위의 다섯 가지 제약과의 타협점을 찾아야 했습니다.
+
+제약사항 2를 고려했을 때, 원본 임베딩 데이터를 그대로 저장하는 것은 저장 공간 측면에서 어려웠고, 근사 탐색을 위한 인덱스를 만드는 것은 제자리 수정이 어려울 수 있는 flash 환경과 예측 가능성 측면에서 어려웠습니다.
+
+따라서 임베딩은 압축 후 저장해야 했고, 적은 저장 공간에 맞게 최소한의 정보만 저장해야 했습니다.
+이후 몇 가지 사전 실험을 거쳐, 다음과 같은 설계를 만들었습니다.
+
+1. 사용자가 옵션을 통해 메모리 사용량을 조정하며, 처음 한 번만 고정된 크기의 메모리를 할당하자.
+
+2. 사용자 정의 키를 사용하지 않고, 순차적으로 증가하는 8바이트 seq 숫자를 키로 사용하자.
+
+3. 시간 정보, 고정된 길이 상한이 있는 value(BLOB)를 저장하고 또한 플래시 메모리 관리를 위해 제자리 수정을 지양하자.
+
+4. 벡터를 3진으로 압축하여 저장하고, AND, XOR을 이용한 내적과 비대칭 재정렬을 통해 유사도를 계산하자.
+
+5. 복잡한 인덱스를 없애고, flat-search로 검색하자.
+
+더 자세한 사항은 [ARCHITECTURE.md](./ARCHITECTURE.md) 에서 확인할 수 있습니다.
+
+## 현재 상태
+
+- MacBook, LG Gram, ESP32-S3 기기에서 돌아가는 것을 확인했습니다.
+
+- 다양한 CRUD 테스트와 torn write 테스트를 통과했습니다.
+
+- Seq 키는 예약된 후, 사용자에게 반환되며, 크래시 후에도 재사용되지 않습니다.
+
+- 정상 종료 시 반드시 lv_close를 호출해야 하며, 호출하지 않으면 아직 커밋되지 않은 데이터는 사라집니다.
+
+- 실제 전원 차단 테스트는 수행되지 않았습니다.
+
+- Windows에서는 빌드되지 않습니다.
+
+## 향후 로드맵
+
+- Windows용 builtin io_ops를 구현하고, 테스트 추가
+
+- ESP xtensa SIMD 커널 구현
+
+- 사용자가 원본 벡터 저장 여부를 결정할 수 있게 지원
+
+위의 세 가지 중, ESP xtensa SIMD 커널 구현이 단기적인 목표입니다.
+
+또한 기여는 언제든지 환영합니다.
 
 ## License
 
-MIT
+Licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+- MIT license ([LICENSE-MIT](LICENSE-MIT))
+
+at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted
+for inclusion in livero by you shall be dual licensed as above, without any
+additional terms or conditions.

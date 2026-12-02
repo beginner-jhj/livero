@@ -1,0 +1,7 @@
+## IDF Component Manager Manifest File
+dependencies:
+  idf:
+    version: '>=4.1.0'
+  # LittleFS for the "storage" partition. Dependencies listed here are
+  # added to main's requirements automatically.
+  joltwallet/littlefs: '*'
