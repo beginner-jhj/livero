@@ -235,6 +235,8 @@ You can see more specific information in the [ARCHITECTURE.md](./ARCHITECTURE.md
 
 - Add an option for user to choose if Livero stores original vectors or not.
 
+- Graph Chunk List Index, (coming up with ideas)
+
 Implementing ESP xtensa SIMD kernel is the short term plan.
 
 Contributions are always welcome.
