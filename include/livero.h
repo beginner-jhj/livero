@@ -135,8 +135,24 @@ void lv_close(Livero* db);
 * --db: Open db. If it's NULL, lv_stat doesn't do anything.
 * --stat: A buffer to contain database internal stats. If it's NULL, lv_stat doesn't do anything (see LVDBStat).
 
-* lv_stat returns nothing, it assigns LVDBStat if both db and stat are not NULL.
+* lv_stat assigns stat when neither db nor stat is not NULL.
 */
 void lv_stat(const Livero* db, LVDBStat* stat);
+
+/*
+* lv_total_memory_bytes: Returns fixed heap memory usage based on LVConfig and LVOption.
+
+* Parameters:
+* -- config: max_value_len affects value pending buffer size and vectro dimension decides ternary chunks bytes.
+* -- option: read_batch_m affects window buffer size,
+             write_batch_m affects pending buffer size,
+             max_top_k and rerank_factor affect heap entry buffer size.
+* -- bytes: It can represent up to 4GB.
+
+* Returns:
+* -- LV_OK: Both config and option are valid.
+* -- LV_ERR_INVALID_PARAM: NULL or either config or option is not valid.
+*/
+LVStatus lv_total_memory_bytes(const LVConfig *config, const LVOption *option, LVSize32_t* bytes);
 
 #endif
