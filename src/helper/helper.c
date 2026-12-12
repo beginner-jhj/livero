@@ -156,3 +156,24 @@ int lv_check_option(const LVOption* option) {
 
     return 1;
 }
+
+int lv_check_config(const LVConfig* config) {
+    assert(config);
+
+    if(config->max_disk_bytes < LV_BASELINE_DISK_USAGE){
+        LIVERO_ERROR("max_disk_bytes must be greater than %d.", LV_BASELINE_DISK_USAGE);
+        return 0;
+    }
+
+    if(config->max_value_len == 0){
+        LIVERO_ERROR("max_value_len must be greater than 0.");
+        return 0;
+    }
+
+    if (config->vector_dimension == 0 || config->vector_dimension % LV_DIMENSION_MULTIPLE != 0) {
+        LIVERO_ERROR("vector_dimension must be a multiple of %d.", LV_DIMENSION_MULTIPLE);
+        return 0;
+    }
+
+    return 1;
+}
