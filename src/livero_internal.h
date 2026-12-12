@@ -51,6 +51,10 @@ static void lv_log_error(const char* file, int line, const char* func, const cha
 
 #ifndef NDEBUG
 #define LIVERO_ERROR(...) lv_log_error(__FILE__, __LINE__, __func__, __VA_ARGS__)
+#else
+#define LIVERO_ERROR(...) ((void)0)
+#endif
+
 #define LIVERO_CHECK_MISSING(arg, name)             \
     do {                                            \
         if ((arg) == NULL) {                        \
@@ -74,16 +78,10 @@ static void lv_log_error(const char* file, int line, const char* func, const cha
             return LV_ERR_INVALID_PARAM;                                                           \
         }                                                                                          \
     } while (0)
-#else
-#define LIVERO_ERROR(...) ((void)0)
-#define LIVERO_CHECK_MISSING(arg, name) ((void)0)
-#define LIVERO_CHECK_GT(arg, name, fmt, min) ((void)0)
-#define LIVERO_CHECK_LT(arg, name, fmt, max) ((void)0)
-#endif
 
 #define LV_MEMORY_ALIGNMENT 16
 #define LV_MAX_BATCH_M 512
-#define LV_SEQ_RESERVE_M LV_MAX_BATCH_M*10
+#define LV_SEQ_RESERVE_M LV_MAX_BATCH_M * 10
 
 #define LV_ROW_FILE_NAME "row.lv"
 #define LV_TERNARY_FILE_NAME "ter.lv"
@@ -98,7 +96,7 @@ static void lv_log_error(const char* file, int line, const char* func, const cha
 #define LV_MAX_VLA_LEN 512
 #define LV_TOMBSTONE_FLAG 0xff
 
-#define LV_BASELINE_DISK_USAGE (LV_CONFIG_DISK_BYTES + LV_COMMIT_SECTOR_BYTES* LV_COMMIT_SLOT_M)
+#define LV_BASELINE_DISK_USAGE (LV_CONFIG_DISK_BYTES + LV_COMMIT_SECTOR_BYTES * LV_COMMIT_SLOT_M)
 
 /*
     Count of flushed rows (on disk)
@@ -182,20 +180,47 @@ static inline int lv_is_disk_full(const Livero* db, const LVSize16_t new_record_
     return needed > (uint64_t)db->config.max_disk_bytes;
 }
 
-static inline LVSize32_t lv_total_memory_bytes(const LVConfig* config, const LVOption* option) {
+struct LVMLayout {
+    uint8_t* p;
+    LVOffset_t offset;
+};
+
+static inline LVSize32_t lv_memory_layout(uint8_t* m_arena, const LVConfig* config, const LVOption* option) {
+    assert(lv_check_config(config) && lv_check_option(option));
+    if (m_arena) {
+        assert((uintptr_t)m_arena % LV_MEMORY_ALIGNMENT == 0);
+    }
+    struct LVMLayout l = {m_arena, sizeof(Livero)};
+    Livero* db_p = m_arena ? (Livero*)m_arena : NULL;
+
+#define LV_M_LAYOUT(field, cast, size, align)                                 \
+    do {                                                                      \
+        const LVOffset_t aligned = ((size) + ((align) - 1)) & ~((align) - 1); \
+        if (db_p) {                                                           \
+            db_p->field = (cast)(l.p + l.offset);                             \
+        }                                                                     \
+        l.offset += aligned;                                                  \
+    } while (0)
+
     const LVSize32_t ternary_bytes = ternary_chunks_bytes(config->vector_dimension);
-    LVSize32_t total = sizeof(Livero);
-    total += ternary_bytes;
-    total += ternary_bytes * option->read_batch_m;
-    total += ternary_bytes * option->write_batch_m;
-    total += ternary_bytes * option->max_top_k * option->rerank_factor;
-    total += sizeof(LVQueryHeapEntry) * option->max_top_k * option->rerank_factor;
-    total += LV_RUNNING_FILE_COUNT * option->file_def_size;
-    total += LV_ROW_BYTES * option->read_batch_m;
-    total += LV_ROW_BYTES * option->write_batch_m;
-    total += config->max_value_len * option->write_batch_m;
-    total += LV_COMMIT_SECTOR_BYTES;
-    return total;
+    LV_M_LAYOUT(ternary_scratch, LVTernaryChunk*, ternary_bytes, 64);
+    LV_M_LAYOUT(ternary_window, LVTernaryChunk*, ternary_bytes * option->read_batch_m, 64);
+    LV_M_LAYOUT(ternary_pending, LVTernaryChunk*, ternary_bytes * option->write_batch_m, 64);
+    LV_M_LAYOUT(heap_entries_ternaries, LVTernaryChunk*, ternary_bytes * option->max_top_k * option->rerank_factor, 64);
+    LV_M_LAYOUT(heap_entries, LVQueryHeapEntry*, sizeof(LVQueryHeapEntry) * option->max_top_k * option->rerank_factor,
+                8);
+    LV_M_LAYOUT(row_file, LVFILEDef*, option->file_def_size, 8);
+    LV_M_LAYOUT(ter_file, LVFILEDef*, option->file_def_size, 8);
+    LV_M_LAYOUT(val_file, LVFILEDef*, option->file_def_size, 8);
+    LV_M_LAYOUT(commit_file, LVFILEDef*, option->file_def_size, 8);
+    LV_M_LAYOUT(row_window, uint8_t*, LV_ROW_BYTES * option->read_batch_m, 8);
+    LV_M_LAYOUT(row_pending, uint8_t*, LV_ROW_BYTES * option->write_batch_m, 8);
+    LV_M_LAYOUT(value_pending, uint8_t*, config->max_value_len * option->write_batch_m, 8);
+    LV_M_LAYOUT(commit_sector, uint8_t*, LV_COMMIT_SECTOR_BYTES, 8);
+
+    #undef LV_M_LAYOUT
+
+    return (LVSize32_t)l.offset;
 }
 
 LVStatus lv_allocate_memory(const LVSize32_t size, void** ptr_out);
@@ -203,14 +228,14 @@ LVStatus lv_allocate_memory(const LVSize32_t size, void** ptr_out);
 void lv_init_memory(uint8_t* m_arena, Livero** db_out, const LVConfig* config, const LVOption* option);
 
 typedef enum {
-    LV_RECOVER_CLEAN = -1, //The latest commit is non-corrupted and clean closed.
-    LV_RECOVER_DURABLE = 0, //The latest commit is non-currupted, but not clean closed.
+    LV_RECOVER_CLEAN = -1,   // The latest commit is non-corrupted and clean closed.
+    LV_RECOVER_DURABLE = 0,  // The latest commit is non-currupted, but not clean closed.
     LV_RECOVER_NEW = 1,
 } LVRecoverStatus;
 
 LVStatus lv_recover(Livero* db);
 
-void lv_init_seq(Livero* db,const LVCommit* commit, const LVRecoverStatus recover_status);
+void lv_init_seq(Livero* db, const LVCommit* commit, const LVRecoverStatus recover_status);
 void lv_init_file_stat(Livero* db, const LVCount_t total_count, const LVSize32_t total_value_bytes);
 
 LVStatus lv_flush(Livero* db, const int flag);
@@ -227,7 +252,7 @@ typedef struct {
 static inline LVDiskSearchCtx lv_disk_search_ctx(const Livero* db) {
     assert(db);
     return (LVDiskSearchCtx){
-        .disk_record_count = lv_disk_record_count(db), 
+        .disk_record_count = lv_disk_record_count(db),
         .row_file = db->row_file,
         .val_file = db->val_file,
         .read = db->option.io_ops->read,
@@ -284,7 +309,9 @@ typedef struct {
 } LVFillGetResultCtx;
 LVStatus lv_fill_get_result(LVFillGetResultCtx* ctx, LVGetResult* result);
 
-void lv_update_query_heap_from_pending(Livero* db, LVQueryHeap* heap, const LVTernaryChunk* query_ternary, const int use_postfilter);
-LVStatus lv_update_query_heap_from_disk(Livero* db, LVQueryHeap* heap, const LVTernaryChunk* query_ternary, const int use_postfilter);
+void lv_update_query_heap_from_pending(Livero* db, LVQueryHeap* heap, const LVTernaryChunk* query_ternary,
+                                       const int use_postfilter);
+LVStatus lv_update_query_heap_from_disk(Livero* db, LVQueryHeap* heap, const LVTernaryChunk* query_ternary,
+                                        const int use_postfilter);
 
 #endif
