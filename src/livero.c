@@ -63,8 +63,9 @@ LVStatus lv_create(const char *db_path, const LVConfig *config, const LVOption *
         goto cleanup;
     }
 
-    const LVSize32_t total_meory_size = lv_total_memory_bytes(config, option);
-    s = lv_allocate_memory(total_meory_size, &m_arena);
+    LVSize32_t total_memory_size;
+    lv_total_memory_bytes(config, option, &total_memory_size);
+    s = lv_allocate_memory(total_memory_size, &m_arena);
     if (s != LV_OK) {
         LIVERO_ERROR("Failed to allocate %d bytes.", total_meory_size);
         goto cleanup;
@@ -131,7 +132,8 @@ LVStatus lv_open(const char *db_path, const LVOption *option, Livero **db_out) {
         goto cleanup;
     }
 
-    const LVSize32_t total_memory_size = lv_total_memory_bytes(&config, option);
+    LVSize32_t total_memory_size;
+    lv_total_memory_bytes(&config, option, &total_memory_size);
     if ((s = lv_allocate_memory(total_memory_size, &m_arena)) != LV_OK) {
         LIVERO_ERROR("Failed to allocate %d bytes.", total_memory_size);
         goto cleanup;
@@ -184,70 +186,13 @@ void lv_init_memory(uint8_t *m_arena, Livero **db_out, const LVConfig *config, c
     assert(m_arena && config && option);
     assert((uintptr_t)m_arena % LV_MEMORY_ALIGNMENT == 0);
 
-    LVOffset_t offset = 0;
-    const LVSize32_t ternary_bytes = ternary_chunks_bytes(config->vector_dimension);
+    lv_memory_layout(m_arena, config, option);
 
-    /*
-        Below offsets are representing livero's memory layout.
-        Do not change anything. They must follow exact orders. (see Memory Layout section in the README.md )
-    */
     Livero *db = (Livero *)m_arena;
-    offset += sizeof(Livero);
-
-    LVTernaryChunk *ternary_scratch = (LVTernaryChunk *)(m_arena + offset);
-    offset += ternary_bytes;
-
-    LVTernaryChunk *ternary_window = (LVTernaryChunk *)(m_arena + offset);
-    offset += ternary_bytes * option->read_batch_m;
-
-    LVTernaryChunk *ternary_pending = (LVTernaryChunk *)(m_arena + offset);
-    offset += ternary_bytes * option->write_batch_m;
-
-    LVTernaryChunk *heap_entries_ternaries = (LVTernaryChunk *)(m_arena + offset);
-    offset += ternary_bytes * option->max_top_k * option->rerank_factor;
-
-    LVQueryHeapEntry *heap_entries = (LVQueryHeapEntry *)(m_arena + offset);
-    offset += sizeof(LVQueryHeapEntry) * option->max_top_k * option->rerank_factor;
-
-    LVFILEDef *row_file = (LVFILEDef *)(m_arena + offset);
-    offset += option->file_def_size;
-
-    LVFILEDef *ter_file = (LVFILEDef *)(m_arena + offset);
-    offset += option->file_def_size;
-
-    LVFILEDef *val_file = (LVFILEDef *)(m_arena + offset);
-    offset += option->file_def_size;
-
-    LVFILEDef *commit_file = (LVFILEDef *)(m_arena + offset);
-    offset += option->file_def_size;
-
-    uint8_t *row_window = m_arena + offset;
-    offset += LV_ROW_BYTES * option->read_batch_m;
-
-    uint8_t *row_pending = (m_arena + offset);
-    offset += LV_ROW_BYTES * option->write_batch_m;
-
-    uint8_t *value_pending = m_arena + offset;
-    offset += config->max_value_len * option->write_batch_m;
-
-    uint8_t *commit_sector = m_arena + offset;
 
     db->next_seq = LV_SEQ_START;
     db->next_commit_seq = LV_COMMIT_SEQ_START;
     db->durable_seq = LV_SEQ_START;
-    db->ternary_scratch = ternary_scratch;
-    db->ternary_window = ternary_window;
-    db->ternary_pending = ternary_pending;
-    db->heap_entries_ternaries = heap_entries_ternaries;
-    db->heap_entries = heap_entries;
-    db->row_file = row_file;
-    db->ter_file = ter_file;
-    db->val_file = val_file;
-    db->commit_file = commit_file;
-    db->row_window = row_window;
-    db->row_pending = row_pending;
-    db->value_pending = value_pending;
-    db->commit_sector = commit_sector;
     db->option = *option;
     db->config = *config;
     db->pending_count = 0;
@@ -1199,7 +1144,7 @@ LVStatus lv_update_query_heap_from_disk(Livero *db, LVQueryHeap *heap, const LVT
 
 /************************************************************************************************/
 
-/*************** lv_close and lv_stat section. *******************/
+/*************** lv_close, lv_stat and lv_total_memory_bytes section. *******************/
 
 void lv_close(Livero *db) {
     if (!db) {
@@ -1250,6 +1195,24 @@ void lv_stat(const Livero *db, LVDBStat *stat) {
         stat->ternary_pending_bytes = lv_pending_ternary_bytes(db);
         stat->val_pending_bytes = lv_pending_val_bytes(db);
     }
+}
+
+LVStatus lv_total_memory_bytes(const LVConfig *config, const LVOption *option, LVSize32_t *bytes) {
+    if (!config || !option || !bytes) {
+        return LV_ERR_INVALID_PARAM;
+    }
+
+    if (!lv_check_config(config)) {
+        return LV_ERR_INVALID_PARAM;
+    }
+
+    if (!lv_check_option(option)) {
+        return LV_ERR_INVALID_PARAM;
+    }
+
+    *bytes = lv_memory_layout(NULL, config, option);
+
+    return LV_OK;
 }
 
 /************************************************************************************************/
