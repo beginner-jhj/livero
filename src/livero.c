@@ -67,7 +67,7 @@ LVStatus lv_create(const char *db_path, const LVConfig *config, const LVOption *
     lv_total_memory_bytes(config, option, &total_memory_size);
     s = lv_allocate_memory(total_memory_size, &m_arena);
     if (s != LV_OK) {
-        LIVERO_ERROR("Failed to allocate %d bytes.", total_meory_size);
+        LIVERO_ERROR("Failed to allocate %d bytes.", total_memory_size);
         goto cleanup;
     }
 
