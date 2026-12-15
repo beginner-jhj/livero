@@ -177,3 +177,11 @@ int lv_check_config(const LVConfig* config) {
 
     return 1;
 }
+
+int lv_check_version(const char* saved_version){
+    /*
+        Currently it only checks if the saved version is exactly the same as current version,
+        But it will have to check compatibility later.
+    */
+    return memcmp(saved_version, LV_VERSION, LV_VERSION_LEN) == 0;
+}
