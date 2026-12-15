@@ -13,6 +13,7 @@
 #include "struct/query_heap.h"
 #include "struct/row.h"
 #include "vector/ternary.h"
+#include "helper/helper.h"
 
 struct Livero {
     LVConfig config;
