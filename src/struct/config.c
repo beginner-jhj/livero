@@ -1,15 +1,21 @@
 #include "config.h"
 
 #include <stdint.h>
+#include <string.h>
 
 #include "file/file.h"
 #include "helper/crc32c.h"
+#include "helper/helper.h"
 #include "livero_types.h"
 
 LVConfigDisk lv_config_m2d(const LVConfig* config) {
     assert(config);
     LVConfigDisk cfg_disk;
+    memcpy(cfg_disk.version, LV_VERSION, LV_VERSION_LEN);
+    
     uint32_t checksum = lv_crc32c_begin();
+
+    checksum = lv_crc32c_update(checksum, cfg_disk.version, sizeof(cfg_disk.version));
 
     lv_put_fixed_32(cfg_disk.max_disk_bytes, config->max_disk_bytes);
     checksum = lv_crc32c_update(checksum, cfg_disk.max_disk_bytes, sizeof(cfg_disk.max_disk_bytes));
@@ -42,6 +48,10 @@ LVStatus lv_config_d2m(LVFILEDef* config_file, lv_file_read read, LVConfig* conf
     uint32_t checksum = lv_crc32c(&cfg_disk, LV_CONFIG_DISK_BYTES - sizeof(cfg_disk.checksum));
     if (checksum != lv_get_fixed_32(cfg_disk.checksum)) {
         return LV_ERR_DATA_CORRUPT;
+    }
+
+    if(!lv_check_version(cfg_disk.version)){
+        return LV_ERR_INCOMPATIBLE;
     }
 
     config_out->max_disk_bytes = lv_get_fixed_32(cfg_disk.max_disk_bytes);

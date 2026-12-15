@@ -6,7 +6,11 @@
 
 #include "livero_types.h"
 
+#define LV_VERSION "0.1.0"
+#define LV_VERSION_LEN (sizeof(LV_VERSION))
+
 typedef struct LVConfigDisk {
+    char version[LV_VERSION_LEN];
     uint8_t max_disk_bytes[4];
     uint8_t max_value_len[2];
     uint8_t vector_dimension[2];
@@ -14,9 +18,9 @@ typedef struct LVConfigDisk {
     uint8_t checksum[4];
 } __attribute__((packed)) LVConfigDisk;
 
-#define LV_CONFIG_DISK_BYTES 13
+#define LV_CONFIG_DISK_BYTES 19
 
-static_assert(sizeof(LVConfigDisk) == LV_CONFIG_DISK_BYTES, "LVConfigDisk size must be 17 bytes.");
+static_assert(sizeof(LVConfigDisk) == LV_CONFIG_DISK_BYTES, "LVConfigDisk size must be 19 bytes.");
 
 /*
     Convert a LVConfig(memory) to a LVConfigDisk.
