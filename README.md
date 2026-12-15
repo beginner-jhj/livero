@@ -229,15 +229,14 @@ You can see more specific information in the [ARCHITECTURE.md](./ARCHITECTURE.md
 
 ## Roadmap
 
-- Add builtin io_ops for Windows and tests.
+- Implement ESP32-S3 builtin IO ops.
 
-- Implement ESP xtensa SIMD kernel.
+Currently POSIX IO ops are used in ESP32.
+This is convenient, but it has to go through ESP-IDF's vfs, LittleFS which makes it really slow.
 
-- Add an option for user to choose if Livero stores original vectors or not.
+Previous experiment, Query showed 58ms on 7000 docs.
 
-- Graph Chunk List Index, (coming up with ideas)
-
-Implementing ESP xtensa SIMD kernel is the short term plan.
+My goal is to improve current query performace (37ms, 1500docs) up to the above level by implementing esp32-s3 builtin ops.
 
 Contributions are always welcome.
 

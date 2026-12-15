@@ -230,15 +230,14 @@ MCU 환경의 구체적인 제약 사항들은 다음과 같았습니다.
 
 ## 향후 로드맵
 
-- Windows용 builtin io_ops를 구현하고, 테스트 추가
+- ESP32-S3용 builtin io ops 구현.
 
-- ESP xtensa SIMD 커널 구현
+현재 esp32-s3 테스트에서는 POSIX IO Ops를 사용하고 있습니다.
+간편하지만, ESP-IDF의 vfs, littlefs를 거치며 IO 동작이 매우 느려집니다.
 
-- 사용자가 원본 벡터 저장 여부를 결정할 수 있게 지원
+이전 esp32실험에서 esp raw mmap 사용시 7000건에 58ms 정도를 보였습니다.
 
-- 그래프 청크 리스트 인덱스(?), 동적으로 인덱스 만들 수 있게, append-only로 (아이디어 구상 중)
-
-위의 세 가지 중, ESP xtensa SIMD 커널 구현이 단기적인 목표입니다.
+ESP32전용 builtin io ops를 구현함으로써 현재 1500건의 37ms를 위의 수준까지 향상시키는 것이 목표입니다.
 
 또한 기여는 언제든지 환영합니다.
 
