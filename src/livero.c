@@ -2,7 +2,6 @@
 
 #include <assert.h>
 #include <fcntl.h>
-#include <inttypes.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -475,8 +474,7 @@ LVStatus lv_put(Livero *db, void *vector, void *value, const LVSize16_t value_le
     }
 
     if (pending_result < 0) {
-        int r = lv_pending_append(db, &row, db->ternary_scratch, value, value_len);
-        assert(r == 0);
+        lv_pending_append(db, &row, db->ternary_scratch, value, value_len);
     }
 
     if (seq_out) {
