@@ -95,7 +95,19 @@ static void lv_log_error(const char* file, int line, const char* func, const cha
 
 #define LV_MAX_PATH_LEN 512
 #define LV_MAX_VLA_LEN 512
-#define LV_TOMBSTONE_FLAG 0xff
+
+/*
+    Aliveness flag is used to mark a new row as alive.
+    Tombstone flag is used to mark a past row that a user wants to delete as dead.
+
+    I intentionally set bits of the aliveness flag to 1, and of the tombstone flag to 0 
+    to do an in-place modification without erasing the whole sector on an ESP32-S3's NOR memory.
+
+    Without erasing, only '1' -> '0' in-place modification is possible on NOR memory.
+    Do not change the values of the flags below; it won't be able to delete a row on the raw flash memory.
+*/
+#define LV_ALIVENESS_FLAG 0xff
+#define LV_TOMBSTONE_FLAG 0x00
 
 #define LV_BASELINE_DISK_USAGE (LV_CONFIG_DISK_BYTES + LV_COMMIT_SECTOR_BYTES * LV_COMMIT_SLOT_M)
 
