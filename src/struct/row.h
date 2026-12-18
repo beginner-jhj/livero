@@ -3,6 +3,7 @@
 
 #include <assert.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include "file/file.h"
 #include "livero_types.h"
@@ -52,7 +53,7 @@ static inline uint8_t lv_row_get_tombstone_flag(const uint8_t* row) {
 
 static inline int lv_row_is_alive(const uint8_t* row) {
     assert(row);
-    return lv_row_get_tombstone_flag(row) == 0;
+    return lv_row_get_tombstone_flag(row); // it will return 1 if alive, else 0.
 }
 
 static inline uint32_t lv_row_get_checksum(const uint8_t* row) {
