@@ -231,7 +231,7 @@ static void make_test_answer(const LVMakeTestAnswerCtx* ctx, LVTestAnswer* answe
     answer_out->row.epoch_date = epoch_date;
     answer_out->row.value_len = v_len;
     answer_out->row.value_offset = v_offset;
-    answer_out->row.tombstone_flag = ctx->alive ? 0 : LV_TOMBSTONE_FLAG;
+    answer_out->row.tombstone_flag = ctx->alive ? LV_ALIVENESS_FLAG : LV_TOMBSTONE_FLAG;
     answer_out->row.checksum = lv_row_calc_checksum(&checksum_ctx);
     memcpy(answer_out->value, value, v_len);
     memcpy(answer_out->ternary_chunks, ternary_chunks, ternary_chunks_bytes(TEST_VECTOR_DIMENSION));

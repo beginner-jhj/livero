@@ -5,6 +5,7 @@
 #include <unistd.h>
 
 #include "helper/helper.h"
+#include "livero_internal.h"
 #include "livero_types.h"
 #include "struct/commit.h"
 #include "struct/row.h"
@@ -261,7 +262,7 @@ static int check_all_gets(Livero* db, const char* phase) {
 
     for (LVCount_t i = 0; i < ANSWER_COUNT; ++i) {
         const LVTestAnswer* ans = &ANSWERS[i];
-        const LVStatus expected = ans->row.tombstone_flag ? LV_ERR_DELETED : LV_OK;
+        const LVStatus expected = ans->row.tombstone_flag == LV_TOMBSTONE_FLAG ? LV_ERR_DELETED : LV_OK;
 
         // Poison outputs so fields lv_get forgets to fill are caught by the compare.
         memset(TEST_VALUE_BUFFER, 0xAA, sizeof(TEST_VALUE_BUFFER));
@@ -601,7 +602,7 @@ static int check_query(Livero* db, const LVTopK_t k, const LVDate* date1, const 
             fprintf(stderr, "[%s] query returned seq %" PRIu64 ", which was never put.\n", phase, r->seq);
             return -1;
         }
-        if (ans->row.tombstone_flag) {
+        if (ans->row.tombstone_flag == LV_TOMBSTONE_FLAG) {
             fprintf(stderr, "[%s] query returned deleted seq %" PRIu64 ".\n", phase, r->seq);
             return -1;
         }
@@ -638,7 +639,7 @@ static int check_query(Livero* db, const LVTopK_t k, const LVDate* date1, const 
             return -1;
         }
         // Deleted ground truths are already rejected above if they appear.
-        if (ans->row.tombstone_flag) {
+        if (ans->row.tombstone_flag == LV_TOMBSTONE_FLAG) {
             continue;
         }
 

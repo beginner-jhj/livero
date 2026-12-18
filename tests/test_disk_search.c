@@ -116,7 +116,7 @@ static int full_compare(LVFILEDef* row_file, LVFILEDef* val_file, uint8_t* row_w
         row_offset = (LVOffset_t)-1;
         const LVTestAnswer* ans = &TEST_DATA[i];
         LVStatus expected_status = LV_OK;
-        if (ans->row.tombstone_flag != 0) {
+        if (ans->row.tombstone_flag != LV_ALIVENESS_FLAG) {
             expected_status = LV_ERR_DELETED;
         }
         if (is_interp) {
