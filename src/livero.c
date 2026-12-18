@@ -460,7 +460,7 @@ LVStatus lv_put(Livero *db, void *vector, void *value, const LVSize16_t value_le
                  .epoch_date = epoch_date,
                  .value_offset = value_offset,
                  .value_len = value_len,
-                 .tombstone_flag = 0,
+                 .tombstone_flag = LV_ALIVENESS_FLAG,
                  .checksum = row_checksum};
 
     const int pending_result = lv_pending_append(db, &row, db->ternary_scratch, value, value_len);
