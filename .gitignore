@@ -11,3 +11,4 @@ tests/python/emb_cache
 build-release
 tests/python/*.csv
 tests/python/capacity_test.py
+examples/esp32-s3-n16r8/partition_test
