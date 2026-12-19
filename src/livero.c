@@ -643,8 +643,8 @@ LVStatus lv_delete(Livero *db, const LVSeq_t target_seq) {
         LVDiskSearchCtx c = lv_disk_search_ctx(db);
         s = lv_binary_search_from_disk(&c, target_seq, NULL, &row_offset);
         /*
-            lv_delete does in-place modification to mark tombstone on the row.
-            You may need a file-system like littlefs or flash memory with FTL.
+            lv_delete does an in-place modification to mark tombstone on the row.
+            NOR flash that might be used in ESP32 or other microcontrollers can be modified without earasing the whole sector.
         */
         if (s == LV_OK) {
             return db->option.io_ops->write(db->row_file, &tombstone, 1, row_offset + LV_ROW_TOMBSTONEFLAG_OFFSET);
